@@ -70,3 +70,4 @@ Numer wersji jest zapisany tylko w `PowerReset/version.h`. Poniżej pełna histo
 | 2.61 (2026-11-27) | Certyfikat HTTPS: koniec waznosci nowych certyfikatow 2054 (bylo 2034), ostrzezenie w "Wymaga uwagi" 90 dni przed koncem, przycisk "Wygeneruj certyfikat ponownie" |
 | 2.62 (2026-12-02) | Serwer logow: wysylanie wpisow dziennika na wskazany adres IP (syslog UDP RFC 5424, port, wybor poziomu), strona "Serwer logow", wpis testowy, liczniki |
 | 2.63 (2026-12-02) | Serwer logow: wybor protokolu UDP albo TCP (TCP nieblokujace: laczenie w tle, ponawianie co 5-60 s, wpisy czekaja w kolejce 32), stan polaczenia na stronie |
+| 2.64 (2026-12-02) | Serwery logow: do 7 serwerow, kazdy z wlasnym adresem, portem, protokolem (UDP/TCP) i poziomem wpisow; wspolny bufor 32 wpisow, kursor na serwer; stary pojedynczy serwer przenosi sie na pozycje 1 |
