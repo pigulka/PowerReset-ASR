@@ -39,6 +39,7 @@
 #include "tls_cert.h"    // H2: certyfikat HTTPS generowany na ESP32
 #include "log_budget.h"  // R7: limity logow dla SPIFFS 128 KB
 #include "time_keeper.h"
+#include "syslog_out.h"  // v2.62: logi na serwer (syslog UDP)
 #include "esp_sntp.h"  // v2.60: stan serwerow SNTP // v2.01: jeden zegar urzadzenia
 #include "NTPConfig.h"
 #include "session_auth.h"
@@ -1362,6 +1363,75 @@ void handleCzas_POST(HttpConn &client, const String &body) {
   sendRedirect303(client, "/czas");
 }
 
+// v2.62: wysylanie logow na serwer (syslog UDP). Ustawienia w NVS "syslog".
+void sendSyslogPage_GET(HttpConn &client) {
+  sendCommonHtmlHeader(client, "Serwer logów");
+  sendMainContainerBegin(client, "Serwer logów");
+  const char *inp = "width:100%;";
+  client.println("<div class='panel' style='padding:16px; margin-bottom:16px;'>");
+  client.println(String("<p style='margin:4px 0;'>Wysyłka: <b>") + (g_slEn ? "włączona" : "wyłączona") + "</b>" +
+                 (g_slEn ? " → " + prSyslogIpStr() + ":" + String(g_slPort) + (g_slProto ? " (TCP)" : " (UDP)") : String("")) + "</p>");
+  if (g_slEn && g_slProto)
+    client.println(String("<p style='margin:4px 0;'>Połączenie TCP: <b>") + (g_slTcpState == 2 ? "nawiązane" : g_slTcpState == 1 ? "łączenie…" : g_slCount ? "brak (ponawianie z przerwami do 60 s)" : "brak (łączy się, gdy jest co wysłać)") +
+                   "</b> · nawiązań: <b>" + String(g_slConns) + "</b></p>");
+  client.println("<p style='margin:4px 0;'>Wysłano: <b>" + String(g_slSent) + "</b> · odrzucono (przepełniona kolejka): <b>" + String(g_slDropped) +
+                 "</b> · błędy wysyłki: <b>" + String(g_slFailed) + "</b> · w kolejce: <b>" + String(g_slCount) + "</b></p>");
+  client.println("<p style='margin:4px 0; color:#9ca3af;'>Liczniki od ostatniego uruchomienia urządzenia.</p>");
+  client.println("</div>");
+  client.println("<div class='panel' style='padding:16px; margin-bottom:16px;'>");
+  client.println("<form method='POST' action='/syslog' style='max-width:520px;'>");
+  client.println(String("<label style='display:block; margin:6px 0;'><input type='checkbox' name='en' value='1'") + (g_slEn ? " checked" : "") + "> Wysyłaj logi na serwer</label>");
+  client.println("<label style='display:block; margin:12px 0 6px;'>Adres IP serwera logów:</label>");
+  client.println("<input type='text' name='ip' maxlength='15' value='" + (g_slIp[0] ? prSyslogIpStr() : String("")) + "' placeholder='np. 10.227.0.50' style='" + String(inp) + "'>");
+  client.println("<label style='display:block; margin:12px 0 6px;'>Protokół:</label>");
+  client.println("<select name='proto' style='" + String(inp) + "'>");
+  client.println(String("<option value='0'") + (g_slProto == 0 ? " selected" : "") + ">UDP (bez potwierdzenia, najprostszy)</option>");
+  client.println(String("<option value='1'") + (g_slProto == 1 ? " selected" : "") + ">TCP (połączenie, wpisy oddzielone nową linią)</option>");
+  client.println("</select>");
+  client.println("<label style='display:block; margin:12px 0 6px;'>Port (domyślnie 514):</label>");
+  client.println("<input type='number' name='port' min='1' max='65535' value='" + String(g_slPort) + "' style='" + String(inp) + "'>");
+  client.println("<label style='display:block; margin:12px 0 6px;'>Które wpisy wysyłać:</label>");
+  client.println("<select name='min' style='" + String(inp) + "'>");
+  client.println(String("<option value='0'") + (g_slMin == 0 ? " selected" : "") + ">Wszystkie wpisy</option>");
+  client.println(String("<option value='1'") + (g_slMin == 1 ? " selected" : "") + ">Ostrzeżenia i błędy</option>");
+  client.println(String("<option value='2'") + (g_slMin == 2 ? " selected" : "") + ">Tylko błędy</option>");
+  client.println("</select>");
+  client.println("<p style='color:#9ca3af; font-size:0.9em;'>Format syslog (RFC 5424). UDP nie potwierdza odbioru. TCP wie, czy serwer żyje, i przy chwilowej awarii dosyła wpisy z kolejki (32 wpisy; nadmiar jest odrzucany). Serwer musi nasłuchiwać na tym porcie i protokole, a sieć (VLAN, firewall) przepuszczać ruch. Wpisy zapisują się też w urządzeniu. Wysyłka nie zatrzymuje pracy sterownika, także gdy serwer nie działa.</p>");
+  client.println("<button class='prim' type='submit'>Zapisz</button>");
+  client.println("</form>");
+  client.println("<form method='POST' action='/syslog/test' style='margin-top:12px;'><button type='submit'>Wyślij wpis testowy</button></form>");
+  client.println("</div>");
+  sendCommonHtmlFooter(client);
+}
+
+void handleSyslog_POST(HttpConn &client, const String &body) {
+  bool en = urlDecode(getParamValue(body, "en")) == "1";
+  String ipS = urlDecode(getParamValue(body, "ip")); ipS.trim();
+  uint32_t port = (uint32_t)urlDecode(getParamValue(body, "port")).toInt();
+  uint32_t mn = (uint32_t)urlDecode(getParamValue(body, "min")).toInt();
+  uint32_t proto = (uint32_t)urlDecode(getParamValue(body, "proto")).toInt();
+  uint8_t ip[4] = { 0, 0, 0, 0 };
+  bool ipOk = prSyslogParseIp(ipS.c_str(), ip) && prSyslogIpAllowed(ip);
+  String err;
+  if (en && !ipOk) err = "Podaj poprawny adres IP serwera (cztery liczby 0–255 oddzielone kropkami; nie 0.x, 127.x ani 224 i wyżej).";
+  else if (ipS.length() && !ipOk) err = "Nieprawidłowy adres IP serwera.";
+  else if (port < 1 || port > 65535) err = "Port musi być z zakresu 1–65535.";
+  else if (mn > 2) err = "Nieprawidłowy wybór wpisów.";
+  else if (proto > 1) err = "Nieprawidłowy protokół.";
+  if (err.length()) { sendSimplePanelMessage(client, "Błąd", err); return; }
+  if (!ipOk) memcpy(ip, g_slIp, 4);  // puste pole przy wyłączonej wysyłce - zostaje poprzedni adres
+  if (!prSyslogSave(en, ip, (uint16_t)port, (uint8_t)mn, (uint8_t)proto)) { sendSimplePanelMessage(client, "Błąd", "Błąd dostępu do pamięci."); return; }
+  addLog(String("[SYSLOG] Serwer logów: ") + (en ? "włączony, " + prSyslogIpStr() + ":" + String(port) + (proto ? " TCP" : " UDP") + ", wpisy: " + (mn == 0 ? "wszystkie" : mn == 1 ? "od ostrzeżeń" : "tylko błędy")
+                                                  : String("wyłączony")) + " – z " + client.remoteIP().toString());
+  sendRedirect303(client, "/syslog");
+}
+
+void handleSyslogTest_POST(HttpConn &client) {
+  if (!g_slEn) { sendSimplePanelMessage(client, "Serwer logów", "Wysyłka jest wyłączona. Włącz ją i zapisz ustawienia."); return; }
+  prSyslogEnqueue("[SYSLOG] Wpis testowy z panelu – z " + client.remoteIP().toString(), true);
+  sendRedirect303(client, "/syslog");
+}
+
 void handleCzasSync_POST(HttpConn &client) {
   ntpConfig.setServer(ntpServerAddress);
   bool ok = ntpConfig.forceUpdate();  // NTPClient, serwer glowny (do ok. 1 s)
@@ -1646,6 +1716,10 @@ void handleHttpRequest(HttpConn &client) {
 
     if (requestLine.startsWith("GET /logout")) {
       handleLogout(client);
+      return;
+    }
+    if (requestLine.indexOf("GET /syslog") == 0) {   // v2.62: serwer logow
+      sendSyslogPage_GET(client);
       return;
     }
     if (requestLine.indexOf("GET /activeSessions") == 0) {
@@ -2076,6 +2150,8 @@ void handleClearLogs_POST(HttpConn &client) {
 
 void handlePostRequest(HttpConn &client, const String &requestLine, const String &body, const String &headers) {
   // v2.21: opcjonalny MD20002 - oddzielony od starych 4 przekaznikow PowerReset.
+  if (requestLine.indexOf("POST /syslog/test") == 0) { handleSyslogTest_POST(client); return; }   // v2.62
+  if (requestLine.indexOf("POST /syslog") == 0) { handleSyslog_POST(client, body); return; }       // v2.62
   if (requestLine.indexOf("POST /modbus/times/reset") >= 0) { handleModbusTimesReset_POST(client); return; }   // v2.39
   if (requestLine.indexOf("POST /modbus/times") >= 0) { handleModbusTimes_POST(client, body); return; }          // v2.39
   if (requestLine.indexOf("POST /modbus/settings") >= 0) { handleModbusSettings_POST(client, body); return; }
@@ -2609,6 +2685,7 @@ void addLog(const String &eventMessage) {
     Serial.println(F("Błąd otwarcia log.txt"));
   }
   unreadLogs = true;
+  prSyslogEnqueue(logEntry);  // v2.62: kopia na serwer logow (tylko kolejka, bez sieci)
   if (eventMessage.indexOf("ERROR") != -1 || eventMessage.indexOf("BŁĄD") != -1) {
     errorLogsPresent = true;
   }
@@ -2622,6 +2699,7 @@ void addLog(const String &eventMessage) {
 
 
 void loadSettings() {
+  prSyslogLoad();  // v2.62: serwer logow (NVS "syslog")
   // v2.17: czasy i limity wczytuje prChLoad() (NVS "chtimes"); tu tylko NTP i tryb
   preferences.begin("timings", true);
   ntpServerAddress = prCleanHost(preferences.getString("ntpAddr", ntpServerAddress));  // v2.05
@@ -3574,6 +3652,7 @@ void loop() {
 
   monitorInputsAndRelays();
   prPingLoop();    // v2.26: jeden ping naraz, bez blokowania
+  prSyslogLoop();  // v2.62: wysylka logow na serwer (najwyzej 1 pakiet UDP na przebieg)
   prModbusLoop();  // v2.24: MD20002 - powroty czasowe, odczyt stanu, korekta (przy OFF nic nie robi)
 
   // 1) Jeśli to pierwsze przejście pętli, wymuś synchronizację natychmiast
@@ -3857,6 +3936,7 @@ void sendCommonHtmlHeader(HttpConn &client, const String &title) {
   client.println("<div class='mgrp'>Dziennik</div>");
   client.println("<a href='/logs'>Logi</a>");
   client.println("<a href='/logBackups'>Kopie logów</a>");
+  client.println("<a href='/syslog'>Serwer logów</a>");   // v2.62
   client.println("<div class='mgrp'>System</div>");
   client.println("<a href='/changeAuth'>Konto i sesje</a>");   // v2.48
   client.println("<a href='/diagnostyka'>Stan systemu</a>");

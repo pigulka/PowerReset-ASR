@@ -15,7 +15,7 @@ void addLog(const String &eventMessage);
 // Przestrzenie NVS z ustawieniami (bez "auth", "tls", "prtime", "stats", "backupnum").
 static const char *BACKUP_NS[] = { "net", "ntp", "info", "linkdesc", "inputLabels", "inputdesc",
                                    "inputMon", "inputMonitor", "settings", "timings", "autooff",
-                                   "relay_mode", "system", "chtimes", "modbus", "mdch", "ping" };  // v2.17: chtimes, v2.23: modbus, v2.24: mdch, v2.26: ping
+                                   "relay_mode", "system", "chtimes", "modbus", "mdch", "ping", "syslog" };  // v2.17: chtimes, v2.23: modbus, v2.24: mdch, v2.26: ping
 // Klucze pomijane (liczniki, nie ustawienia)
 static bool skipKey(const char *ns, const char *key) {
   return (!strcmp(ns, "system") && (!strcmp(key, "restarts") || !strcmp(key, "lastRestartEpoch")));

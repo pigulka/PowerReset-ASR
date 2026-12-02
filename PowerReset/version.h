@@ -113,11 +113,13 @@
 //   2.59 (2026-11-20)      - nadzor logowan: limit globalny (20 prob / 5 min -> blokada 5 min), alarm w pasku "Wymaga uwagi", ostrzezenie przy probach z wielu adresow, licznik w Statystykach
 //   2.60 (2026-11-20)      - Czas i NTP: ostatnia proba synchronizacji (kiedy, wynik, serwer) i stan serwerow SNTP (odpowiada / brak odpowiedzi)
 //   2.61 (2026-11-27)      - Certyfikat HTTPS: koniec waznosci nowych certyfikatow 2054 (bylo 2034), ostrzezenie w "Wymaga uwagi" 90 dni przed koncem, przycisk "Wygeneruj certyfikat ponownie"
+//   2.62 (2026-12-02)      - Serwer logow: wysylanie wpisow dziennika na wskazany adres IP (syslog UDP RFC 5424, port, wybor poziomu), strona "Serwer logow", wpis testowy, liczniki
+//   2.63 (2026-12-02)      - Serwer logow: wybor protokolu UDP albo TCP (TCP nieblokujace: laczenie w tle, ponawianie co 5-60 s, wpisy czekaja w kolejce 32), stan polaczenia na stronie
 // =====================================================================================
 #pragma once
 
 // LIMIT ROZMIARU (v2.51): partycja aplikacji OTA urzadzen ma 0x140000 = 1 310 720 B (domyslna tablica partycji,
 // nie "Minimal SPIFFS" 1 966 080 B). Plik .bin wiekszy niz 1 310 720 B przerywa sie przy ok. 9% ("Blad polaczenia").
 // Przed wydaniem sprawdzic rozmiar PowerReset.ino.bin; v2.50 = 1 309 440 B, v2.51 = ok. 1 302 600 B.
-#define PR_FW_VERSION "2.61"
-#define PR_FW_DATE "2026-11-27"
+#define PR_FW_VERSION "2.63"
+#define PR_FW_DATE "2026-12-02"

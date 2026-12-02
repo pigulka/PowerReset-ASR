@@ -2,7 +2,7 @@
 
 **PowerReset ASR** (Automatic System Restart) to sterownik oparty na **ESP32 + Ethernet W5500**, który pilnuje urządzeń w sieci i zdalnie je restartuje (odcina i przywraca zasilanie przekaźnikiem). Pracuje bez nadzoru, jest zarządzany przez przeglądarkę (panel po polsku, HTTPS) i można go aktualizować zdalnie.
 
-**Aktualna wersja: 2.61** (2026-11-27). Pełna historia: [CHANGELOG.md](CHANGELOG.md).
+**Aktualna wersja: 2.63** (2026-12-02). Pełna historia: [CHANGELOG.md](CHANGELOG.md).
 
 ## Co potrafi
 
@@ -13,6 +13,7 @@
 - **Strona główna** ze stanem kanałów i paskiem „Wymaga uwagi” (awarie wejść, ping, Modbus, blokady logowania, ważność certyfikatu, restarty, pamięć, NTP).
 - **Dziennik zdarzeń** w SPIFFS, kopie i podgląd logów, historia logowań, stan systemu (diagnostyka, watchdog, statystyki).
 - **Aktualizacja OTA z przeglądarki** z trybem próby: po wgraniu nowa wersja potwierdza się sama po ruchu z sieci, w przeciwnym razie urządzenie wraca do poprzedniej wersji.
+- **Serwer logów** – opcjonalne wysyłanie wpisów dziennika na osobny serwer pod wskazany adres IP (syslog RFC 5424 przez UDP albo TCP, port domyślnie 514, wybór poziomu wpisów). TCP działa nieblokująco, więc brak serwera nie zatrzymuje sterownika. Domyślnie wyłączone.
 - **Kopia ustawień** i **reset fabryczny** (przycisk BOOT przez 10 s).
 
 ## Bezpieczeństwo
@@ -21,8 +22,8 @@
 - Logowanie sesyjne (cookie HttpOnly / Secure / SameSite=Strict, 30 min bez aktywności wylogowuje), hasło przechowywane jako skrót PBKDF2-SHA256.
 - Blokada prób logowania per adres IP oraz limit globalny z alarmem w panelu.
 - Kontrola Origin/Referer przy POST, nagłówki bezpieczeństwa, biała lista plików logów, krótkie limity czasu połączeń.
-- Brak połączeń do chmury; urządzenie wysyła tylko NTP, ping do skonfigurowanych adresów i ruch ARP/DNS. Telnet i TFT zostały usunięte w wersji 2.02–2.03.
-- Zalecane: osobny VLAN i ograniczenie dostępu do portów 80/443 po stronie sieci. Hasło fabryczne trzeba zmienić po pierwszym uruchomieniu.
+- Brak połączeń do chmury; urządzenie wysyła tylko NTP, ping do skonfigurowanych adresów, ruch ARP/DNS oraz (jeśli włączysz) logi na wskazany serwer logów. Telnet i TFT zostały usunięte w wersji 2.02–2.03.
+- Zalecane: osobny VLAN i ograniczenie dostępu do portów 80/443 po stronie sieci; przy włączonym serwerze logów przepuścić UDP lub TCP na jego port. Hasło fabryczne trzeba zmienić po pierwszym uruchomieniu.
 
 ## Wymagania sprzętowe
 
@@ -36,15 +37,15 @@
 
 | Ścieżka | Zawartość |
 |---|---|
-| `PowerReset/` | **aktualny szkic Arduino (v2.61)** – otwórz `PowerReset.ino`; numer wersji tylko w `version.h` |
-| `Firmware/` | gotowe pliki `.bin` do wgrania przez panel (Firmware → OTA); najnowszy: `PowerReset_v2_61.ino.bin` |
-| `CHANGELOG.md` | historia zmian od 1.99 Beta3 do 2.61 |
+| `PowerReset/` | **aktualny szkic Arduino (v2.63)** – otwórz `PowerReset.ino`; numer wersji tylko w `version.h` |
+| `Firmware/` | gotowe pliki `.bin` do wgrania przez panel (Firmware → OTA); najnowszy: `PowerReset_v2_63.ino.bin` |
+| `CHANGELOG.md` | historia zmian od 1.99 Beta3 do 2.63 |
 | `PowerReset_v1_57.ino`, `PowerReset_v1_93.ino` i pliki `.h` / `.cpp` w katalogu głównym | archiwum starej linii 1.x (nie używać do nowych wdrożeń) |
 
 ## Budowanie
 
 - Arduino IDE, rdzeń **esp32 3.3.x** (testowane na 3.3.10), płytka ESP32 Dev Module.
-- Schemat partycji: **domyślny** (aplikacja 1 310 720 B). **Plik `.bin` nie może przekroczyć 1 310 720 B (0x140000)** – większy nie wgra się przez OTA (przerywa się przy ok. 9%). v2.61 ma 1 290 608 B.
+- Schemat partycji: **domyślny** (aplikacja 1 310 720 B). **Plik `.bin` nie może przekroczyć 1 310 720 B (0x140000)** – większy nie wgra się przez OTA (przerywa się przy ok. 9%). v2.63 ma 1 301 984 B.
 - Szkic ma wiele plików: skopiuj cały folder `PowerReset/` i otwórz `PowerReset.ino`.
 
 ## Instalacja i aktualizacja
